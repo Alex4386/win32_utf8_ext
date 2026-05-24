@@ -72,6 +72,18 @@ const w32u8_dll_t* w32u8_get_wrapped_functions();
 // applications where the application's native codepage isn't ASCII.
 void w32u8_set_fallback_codepage(UINT codepage);
 
+// Generic DLL initialization entry point for injectors/propagators.
+// If [reserved] points to a UINT, that value is used as the fallback codepage.
+DWORD WINAPI w32u8_initialize(void *reserved);
+
+#ifndef WIN32_UTF8_NO_API
+// Installs the exported wrapper table into already loaded non-system modules
+// by patching their import address tables.
+DWORD WINAPI w32u8_install_wrapped_functions(void);
+#else
+#define w32u8_install_wrapped_functions ERROR_win32_utf8_was_configured_without_API!
+#endif
+
 #ifdef __cplusplus
 }
 #endif

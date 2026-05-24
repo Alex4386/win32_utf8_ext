@@ -22,11 +22,14 @@ const w32u8_pair_t user32_pairs[] = {
 	{"DrawTextExA", DrawTextExU},
 	{"GetClassInfoA", GetClassInfoU},
 	{"GetClassInfoExA", GetClassInfoExU},
+	{"GetDlgItemTextA", GetDlgItemTextU},
 	{"GetWindowLongA", GetWindowLongW},
 	{"GetWindowLongPtrA", GetWindowLongPtrW},
+	{"GetWindowTextA", GetWindowTextU},
 	{"InsertMenuItemA", InsertMenuItemU},
 	{"LoadStringA", LoadStringU},
 	{"MessageBoxA", MessageBoxU},
+	{"SendMessageA", SendMessageU},
 	{"RegisterClassA", RegisterClassU},
 	{"RegisterClassExA", RegisterClassExU},
 	{"SetDlgItemTextA", SetDlgItemTextU},
@@ -255,6 +258,44 @@ BOOL WINAPI GetClassInfoExU(
 	return ret;
 }
 
+UINT WINAPI GetDlgItemTextU(
+	HWND hDlg,
+	int nIDDlgItem,
+	LPSTR lpString,
+	int cchMax
+)
+{
+	return (UINT)GetWindowTextU(GetDlgItem(hDlg, nIDDlgItem), lpString, cchMax);
+}
+
+int WINAPI GetWindowTextU(
+	HWND hWnd,
+	LPSTR lpString,
+	int nMaxCount
+)
+{
+	int text_len;
+	int ret = 0;
+
+	if(!lpString || nMaxCount <= 0) {
+		return GetWindowTextLengthW(hWnd);
+	}
+
+	text_len = GetWindowTextLengthW(hWnd);
+	if(text_len >= 0) {
+		VLA(wchar_t, text_w, text_len + 1);
+		if(GetWindowTextW(hWnd, text_w, text_len + 1) >= 0) {
+			ret = StringToMBFixed(lpString, text_w, nMaxCount, -1);
+			if(ret >= nMaxCount) {
+				ret = nMaxCount - 1;
+			}
+			lpString[ret] = 0;
+		}
+		VLA_FREE(text_w);
+	}
+	return ret;
+}
+
 BOOL WINAPI InsertMenuItemU(
 	HMENU hmenu,
 	UINT item,
@@ -367,6 +408,57 @@ int WINAPI MessageBoxU(
 )
 {
 	return MessageBoxU_Generic(MessageBoxW, hWnd, lpText, lpCaption, uType);
+}
+
+LRESULT WINAPI SendMessageU(
+	HWND hWnd,
+	UINT Msg,
+	WPARAM wParam,
+	LPARAM lParam
+)
+{
+	if(Msg == WM_SETTEXT) {
+		LRESULT ret;
+		LPCSTR text = (LPCSTR)lParam;
+		WCHAR_T_DEC(text);
+		WCHAR_T_CONV(text);
+		ret = SendMessageW(hWnd, Msg, wParam, (LPARAM)text_w);
+		WCHAR_T_FREE(text);
+		return ret;
+	}
+	if(Msg == WM_GETTEXT) {
+		int text_len = GetWindowTextLengthW(hWnd);
+		int ret = 0;
+		LPSTR text = (LPSTR)lParam;
+
+		if(!text || wParam == 0) {
+			return 0;
+		}
+
+		VLA(wchar_t, text_w, text_len + 1);
+		if(SendMessageW(hWnd, Msg, text_len + 1, (LPARAM)text_w)) {
+			ret = StringToMBFixed(text, text_w, wParam, -1);
+			if(ret >= (int)wParam) {
+				ret = (int)wParam - 1;
+			}
+			text[ret] = 0;
+		}
+		VLA_FREE(text_w);
+		return ret;
+	}
+	if(Msg == WM_GETTEXTLENGTH) {
+		int text_len = GetWindowTextLengthW(hWnd);
+		int ret;
+		VLA(wchar_t, text_w, text_len + 1);
+		if(!SendMessageW(hWnd, WM_GETTEXT, text_len + 1, (LPARAM)text_w)) {
+			VLA_FREE(text_w);
+			return 0;
+		}
+		ret = StringToMBFixed(NULL, text_w, 0, -1);
+		VLA_FREE(text_w);
+		return ret > 0 ? ret - 1 : 0;
+	}
+	return SendMessageW(hWnd, Msg, wParam, lParam);
 }
 
 

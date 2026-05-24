@@ -101,6 +101,23 @@ WRAPPER_DEC(BOOL WINAPI, GetClassInfoEx,
 #undef GetClassInfoEx
 #define GetClassInfoEx GetClassInfoExU
 
+WRAPPER_DEC(UINT WINAPI, GetDlgItemText,
+	HWND hDlg,
+	int nIDDlgItem,
+	LPSTR lpString,
+	int cchMax
+);
+#undef GetDlgItemText
+#define GetDlgItemText GetDlgItemTextU
+
+WRAPPER_DEC(int WINAPI, GetWindowText,
+	HWND hWnd,
+	LPSTR lpString,
+	int nMaxCount
+);
+#undef GetWindowText
+#define GetWindowText GetWindowTextU
+
 // These (and SetWindowLong(Ptr) below) are necessary because Windows otherwise
 //  silently converts certain text parameters for window procedures to ANSI.
 // (see http://blogs.msdn.com/b/oldnewthing/archive/2003/12/01/55900.aspx)
@@ -157,6 +174,15 @@ WRAPPER_DEC(int WINAPI, MessageBox,
 );
 #undef MessageBox
 #define MessageBox MessageBoxU
+
+WRAPPER_DEC(LRESULT WINAPI, SendMessage,
+	HWND hWnd,
+	UINT Msg,
+	WPARAM wParam,
+	LPARAM lParam
+);
+#undef SendMessage
+#define SendMessage SendMessageU
 
 WRAPPER_DEC(ATOM WINAPI, RegisterClass,
 	CONST WNDCLASSA *lpWndClass

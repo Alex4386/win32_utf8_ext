@@ -1,5 +1,7 @@
 EXPORTS
 	w32u8_set_fallback_codepage @1
+	w32u8_initialize
+	w32u8_install_wrapped_functions
 	w32u8_get_wrapped_functions
 	win32_utf8_entry
 
@@ -136,10 +138,13 @@ EXPORTS
 	DrawTextExU
 	GetClassInfoU
 	GetClassInfoExU
+	GetDlgItemTextU
+	GetWindowTextU
 	InsertMenuItemU
 	LoadStringU
 	MessageBoxU_Generic
 	MessageBoxU
+	SendMessageU
 	RegisterClassU
 	RegisterClassExU
 	SetDlgItemTextU

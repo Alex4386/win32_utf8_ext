@@ -34,6 +34,7 @@
 #include "../win32_utf8.h"
 #include "wrappers.h"
 #include <stddef.h>
+#include <tlhelp32.h>
 
 // Helper functions
 #include "macros.c"
