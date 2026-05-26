@@ -35,6 +35,16 @@ wchar_t* StringToUTF16_VLA(wchar_t *str_w, const char *str_mb, size_t str_len);
 // [str_utf8_len] takes the size of [str_utf8] in bytes.
 size_t StringToUTF8(char *str_utf8, const wchar_t *str_w, size_t str_utf8_len);
 
+// Decodes a mixed narrow string after full-string UTF-8 conversion failed.
+// Valid UTF-8 prefix bytes are preserved, and the remaining bytes are decoded
+// with the configured fallback codepage.
+int MultiByteToWideCharMixedFallback(
+	const char *str_mb,
+	int str_mb_len,
+	wchar_t *str_w,
+	int str_w_len
+);
+
 // Converts the fixed-length string [str_w] to the fallback codepage or, if
 // that conversion failed, to UTF-8. Useful in cases where applications
 // concatenate strings returned from Windows functions with hardcoded strings

@@ -977,14 +977,13 @@ int WINAPI MultiByteToWideCharU(
 		lpMultiByteStr, cbMultiByte, lpWideCharStr, cchWideChar
 	);
 	if(!ret && GetLastError() == ERROR_NO_UNICODE_TRANSLATION) {
-		extern UINT fallback_codepage;
-		if(lpMultiByteStr[cbMultiByte - 1] != 0) {
+		if(lpWideCharStr && cbMultiByte != -1 && cbMultiByte > 0 && lpMultiByteStr[cbMultiByte - 1] != 0) {
 			// The previous conversion attempt still lingers in [lpMultiByteStr].
 			// If we don't clear it, garbage may show up at the end of the
 			// converted string if the original string wasn't null-terminated...
 			ZeroMemory(lpWideCharStr, cchWideChar * sizeof(wchar_t));
 		}
-		ret = MultiByteToWideChar(fallback_codepage, MB_PRECOMPOSED,
+		ret = MultiByteToWideCharMixedFallback(
 			lpMultiByteStr, cbMultiByte, lpWideCharStr, cchWideChar
 		);
 	}

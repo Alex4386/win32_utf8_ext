@@ -35,6 +35,210 @@ size_t StringToUTF8(char *str_utf8, const wchar_t *str_w, size_t str_utf8_len)
 	return str_w ? ret - 1 : ret;
 }
 
+static int Utf8DecodeOne(const unsigned char *str, int len, DWORD *codepoint)
+{
+	unsigned char b0;
+	unsigned char b1;
+	unsigned char b2;
+	unsigned char b3;
+
+	if(len <= 0) {
+		return 0;
+	}
+
+	b0 = str[0];
+	if(b0 < 0x80) {
+		*codepoint = b0;
+		return 1;
+	}
+
+	if(b0 >= 0xC2 && b0 <= 0xDF && len >= 2) {
+		b1 = str[1];
+		if((b1 & 0xC0) == 0x80) {
+			*codepoint = ((DWORD)(b0 & 0x1F) << 6) | (b1 & 0x3F);
+			return 2;
+		}
+	}
+
+	if(b0 >= 0xE0 && b0 <= 0xEF && len >= 3) {
+		b1 = str[1];
+		b2 = str[2];
+		if((b2 & 0xC0) != 0x80) {
+			return 0;
+		}
+		if(
+			(b0 == 0xE0 && b1 >= 0xA0 && b1 <= 0xBF) ||
+			(b0 >= 0xE1 && b0 <= 0xEC && (b1 & 0xC0) == 0x80) ||
+			(b0 == 0xED && b1 >= 0x80 && b1 <= 0x9F) ||
+			(b0 >= 0xEE && b0 <= 0xEF && (b1 & 0xC0) == 0x80)
+		) {
+			*codepoint =
+				((DWORD)(b0 & 0x0F) << 12) |
+				((DWORD)(b1 & 0x3F) << 6) |
+				(b2 & 0x3F);
+			return 3;
+		}
+	}
+
+	if(b0 >= 0xF0 && b0 <= 0xF4 && len >= 4) {
+		b1 = str[1];
+		b2 = str[2];
+		b3 = str[3];
+		if((b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80) {
+			return 0;
+		}
+		if(
+			(b0 == 0xF0 && b1 >= 0x90 && b1 <= 0xBF) ||
+			(b0 >= 0xF1 && b0 <= 0xF3 && (b1 & 0xC0) == 0x80) ||
+			(b0 == 0xF4 && b1 >= 0x80 && b1 <= 0x8F)
+		) {
+			*codepoint =
+				((DWORD)(b0 & 0x07) << 18) |
+				((DWORD)(b1 & 0x3F) << 12) |
+				((DWORD)(b2 & 0x3F) << 6) |
+				(b3 & 0x3F);
+			return 4;
+		}
+	}
+
+	return 0;
+}
+
+static int Utf16AppendCodepoint(DWORD codepoint, wchar_t *dst, int dst_len, int *pos)
+{
+	if(codepoint <= 0xFFFF) {
+		if(dst) {
+			if(*pos >= dst_len) {
+				SetLastError(ERROR_INSUFFICIENT_BUFFER);
+				return 0;
+			}
+			dst[*pos] = (wchar_t)codepoint;
+		}
+		(*pos)++;
+		return 1;
+	}
+
+	if(dst) {
+		if(*pos + 1 >= dst_len) {
+			SetLastError(ERROR_INSUFFICIENT_BUFFER);
+			return 0;
+		}
+		dst[*pos] = (wchar_t)(0xD800 + ((codepoint - 0x10000) >> 10));
+		dst[*pos + 1] = (wchar_t)(0xDC00 + ((codepoint - 0x10000) & 0x3FF));
+	}
+	*pos += 2;
+	return 1;
+}
+
+static int FallbackCharLen(const unsigned char *str, int remaining)
+{
+	extern UINT fallback_codepage;
+
+	if(remaining > 1 && IsDBCSLeadByteEx(fallback_codepage, str[0])) {
+		return 2;
+	}
+	return 1;
+}
+
+static int Utf16AppendFallbackChar(const char *src, int src_len, wchar_t *dst, int dst_len, int *pos)
+{
+	extern UINT fallback_codepage;
+	wchar_t tmp[2];
+	int ret;
+	int i;
+
+	ret = MultiByteToWideChar(
+		fallback_codepage, MB_PRECOMPOSED, src, src_len,
+		dst ? tmp : NULL, dst ? elementsof(tmp) : 0
+	);
+	if(!ret && src_len > 1) {
+		src_len = 1;
+		ret = MultiByteToWideChar(
+			fallback_codepage, MB_PRECOMPOSED, src, src_len,
+			dst ? tmp : NULL, dst ? elementsof(tmp) : 0
+		);
+	}
+	if(!ret) {
+		return 0;
+	}
+	if(dst && *pos + ret > dst_len) {
+		SetLastError(ERROR_INSUFFICIENT_BUFFER);
+		return 0;
+	}
+	for(i = 0; i < ret; i++) {
+		if(dst) {
+			dst[*pos + i] = tmp[i];
+		}
+	}
+	*pos += ret;
+	return src_len;
+}
+
+int MultiByteToWideCharMixedFallback(
+	const char *str_mb,
+	int str_mb_len,
+	wchar_t *str_w,
+	int str_w_len
+)
+{
+	const unsigned char *src = (const unsigned char*)str_mb;
+	int src_len = str_mb_len;
+	int null_terminated = (str_mb_len == -1);
+	int fallback_tail = 0;
+	int pos = 0;
+	int i = 0;
+
+	if(!str_mb || (str_w && str_w_len <= 0)) {
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return 0;
+	}
+
+	if(null_terminated) {
+		src_len = (int)strlen(str_mb) + 1;
+	}
+
+	while(i < src_len) {
+		DWORD codepoint = 0;
+		int remaining = src_len - i;
+		int utf8_len;
+
+		if(src[i] == 0) {
+			if(!Utf16AppendCodepoint(0, str_w, str_w_len, &pos)) {
+				return 0;
+			}
+			i++;
+			if(null_terminated) {
+				break;
+			}
+			continue;
+		}
+
+		utf8_len = fallback_tail ? 0 : Utf8DecodeOne(src + i, remaining, &codepoint);
+		if(utf8_len) {
+			if(!Utf16AppendCodepoint(codepoint, str_w, str_w_len, &pos)) {
+				return 0;
+			}
+			i += utf8_len;
+		} else {
+			int consumed;
+			fallback_tail = 1;
+			consumed = Utf16AppendFallbackChar(
+				(const char*)src + i,
+				FallbackCharLen(src + i, remaining),
+				str_w,
+				str_w_len,
+				&pos
+			);
+			if(!consumed) {
+				return 0;
+			}
+			i += consumed;
+		}
+	}
+
+	return pos;
+}
+
 size_t StringToMBFixed(char *str_mb, const wchar_t *str_w, size_t str_mb_len, size_t str_w_len)
 {
 	BOOL invalid = FALSE;
